@@ -57,7 +57,19 @@ DEFINE_STATIC_MUTEX(thread_local_states_list_lock)
 // forever.
 DEFINE_BSS_GET(int, thread_local_drbg_shutdown_started)
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(_DLL)
+// With the static C runtime the cleanup is a pre-terminator: the runtime calls
+// it at exit after every |atexit| function and static destructor, as a
+// destructor function is called on ELF. An application ends its threads from
+// those, and a thread that is ended later than this cleanup would block in
+// |RAND_bytes| for ever, and with it the exit that waits for the thread.
+#pragma section(".CRT$XPU", read)
+static void rand_thread_local_state_clear_all(void);
+__declspec(allocate(".CRT$XPU")) void(*rand_fips_library_destructor)(void) =
+    rand_thread_local_state_clear_all;
+#elif defined(_MSC_VER)
+// The C runtime DLL does not call a program's pre-terminators: the cleanup is
+// an |atexit| function, called between the static destructors.
 #pragma section(".CRT$XCU", read)
 static void rand_thread_local_state_clear_all(void);
 static void windows_install_rand_thread_local_state_clear_all(void) {

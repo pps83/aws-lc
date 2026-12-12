@@ -335,7 +335,15 @@ int tree_jitter_initialize(struct entropy_source_t *entropy_source) {
   return 1;
 }
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(_DLL)
+// A pre-terminator with the static C runtime, for the reason given at
+// |rand_thread_local_state_clear_all|: a thread that first asks for random
+// bytes from a static destructor still finds the global seed DRBG.
+#pragma section(".CRT$XPU", read)
+static void tree_jitter_free_global_drbg(void);
+__declspec(allocate(".CRT$XPU")) void(*tree_jitter_drbg_destructor)(void) =
+    tree_jitter_free_global_drbg;
+#elif defined(_MSC_VER)
 #pragma section(".CRT$XCU", read)
 static void tree_jitter_free_global_drbg(void);
 static void windows_install_tree_jitter_free_global_drbg(void) {
