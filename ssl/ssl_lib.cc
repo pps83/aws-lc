@@ -435,6 +435,7 @@ ssl_ctx_st::ssl_ctx_st(const SSL_METHOD *ssl_method)
       handoff(false),
       enable_early_data(false),
       enable_read_ahead(false),
+      keep_read_buffer(false),
       aes_hw_override(false),
       aes_hw_override_value(false),
       conf_max_version_use_default(true),
@@ -550,6 +551,7 @@ ssl_st::ssl_st(SSL_CTX *ctx_arg)
       quiet_shutdown(ctx->quiet_shutdown),
       enable_early_data(ctx->enable_early_data),
       enable_read_ahead(ctx->enable_read_ahead),
+      keep_read_buffer(ctx->keep_read_buffer),
       is_suspended_state(false) {
   CRYPTO_new_ex_data(&ex_data);
 }
@@ -1017,7 +1019,7 @@ int SSL_read(SSL *ssl, void *buf, int num) {
   ssl->s3->pending_app_data =
       ssl->s3->pending_app_data.subspan(static_cast<size_t>(ret));
   if (ssl->s3->pending_app_data.empty()) {
-    ssl->s3->read_buffer.DiscardConsumed();
+    ssl->s3->read_buffer.DiscardConsumed(ssl->keep_read_buffer);
   }
   return ret;
 }
@@ -1748,6 +1750,24 @@ int SSL_set_default_read_buffer_len(SSL *ssl, size_t len) {
   // will always read at least the amount of data specified in the TLS record
   // header
   ssl->read_ahead_buffer_size = len;
+  return 1;
+}
+
+int SSL_CTX_set_keep_read_buffer(SSL_CTX *ctx, int yes) {
+  GUARD_PTR(ctx);
+  if (yes != 0 && yes != 1) {
+    return 0;
+  }
+  ctx->keep_read_buffer = yes == 1;
+  return 1;
+}
+
+int SSL_set_keep_read_buffer(SSL *ssl, int yes) {
+  GUARD_PTR(ssl);
+  if (yes != 0 && yes != 1) {
+    return 0;
+  }
+  ssl->keep_read_buffer = yes == 1;
   return 1;
 }
 

@@ -1275,6 +1275,64 @@ TEST(SSLTest, IntermittentEmptyRead) {
   EXPECT_EQ(SSL_get_error(client.get(), ret), SSL_ERROR_WANT_READ);
 }
 
+// Tests that |SSL_set_keep_read_buffer| keeps the memory of an empty read
+// buffer for the next read, and that the memory is released again once the
+// setting is switched off.
+TEST(SSLTest, KeepReadBuffer) {
+  bssl::UniquePtr<SSL_CTX> client_ctx(SSL_CTX_new(TLS_method()));
+  bssl::UniquePtr<SSL_CTX> server_ctx =
+      CreateContextWithTestCertificate(TLS_method());
+  ASSERT_TRUE(client_ctx);
+  ASSERT_TRUE(server_ctx);
+  EXPECT_EQ(SSL_CTX_set_keep_read_buffer(client_ctx.get(), 2), 0);
+  bssl::UniquePtr<SSL> client, server;
+  ASSERT_TRUE(ConnectClientAndServer(&client, &server, client_ctx.get(),
+                                     server_ctx.get()));
+
+  uint8_t write_data[1024];
+  OPENSSL_memset(write_data, 0x5a, sizeof(write_data));
+  uint8_t read_data[sizeof(write_data)];
+  auto transfer = [&] {
+    OPENSSL_memset(read_data, 0, sizeof(read_data));
+    int ret = SSL_write(server.get(), write_data, (int)sizeof(write_data));
+    EXPECT_EQ(ret, (int)sizeof(write_data));
+    ret = SSL_read(client.get(), read_data, sizeof(read_data));
+    EXPECT_EQ(ret, (int)sizeof(write_data));
+    EXPECT_EQ(OPENSSL_memcmp(read_data, write_data, sizeof(write_data)), 0);
+    // Nothing more to read: the buffer is empty.
+    ret = SSL_read(client.get(), read_data, sizeof(read_data));
+    EXPECT_LT(ret, 0);
+    EXPECT_EQ(SSL_get_error(client.get(), ret), SSL_ERROR_WANT_READ);
+    EXPECT_TRUE(client->s3->read_buffer.empty());
+  };
+
+  // By default the memory of an empty buffer is released.
+  transfer();
+  EXPECT_EQ(client->s3->read_buffer.buf_ptr(), nullptr);
+
+  ASSERT_EQ(SSL_set_keep_read_buffer(client.get(), 1), 1);
+  transfer();
+  uint8_t *kept = client->s3->read_buffer.buf_ptr();
+  ASSERT_NE(kept, nullptr);
+  size_t kept_cap = client->s3->read_buffer.cap();
+  for (int i = 0; i < 3; i++) {
+    transfer();
+    EXPECT_EQ(client->s3->read_buffer.buf_ptr(), kept);
+    EXPECT_EQ(client->s3->read_buffer.cap(), kept_cap);
+  }
+
+  ASSERT_EQ(SSL_set_keep_read_buffer(client.get(), 0), 1);
+  transfer();
+  EXPECT_EQ(client->s3->read_buffer.buf_ptr(), nullptr);
+
+  // A connection takes the setting of its context.
+  ASSERT_EQ(SSL_CTX_set_keep_read_buffer(client_ctx.get(), 1), 1);
+  ASSERT_TRUE(ConnectClientAndServer(&client, &server, client_ctx.get(),
+                                     server_ctx.get()));
+  transfer();
+  EXPECT_NE(client->s3->read_buffer.buf_ptr(), nullptr);
+}
+
 enum ssl_test_ticket_aead_failure_mode {
   ssl_test_ticket_aead_ok = 0,
   ssl_test_ticket_aead_seal_fail,
