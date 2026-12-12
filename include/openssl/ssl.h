@@ -5478,6 +5478,24 @@ OPENSSL_EXPORT int SSL_CTX_set_default_read_buffer_len(SSL_CTX *ctx, size_t len)
 // |SSL_read| reads the amount specified in the TLS Record Header.
 OPENSSL_EXPORT int SSL_set_default_read_buffer_len(SSL *ssl, size_t len);
 
+// SSL_CTX_set_keep_read_buffer configures whether the connections made from
+// |ctx| keep the memory of their read buffer while the buffer is empty:
+// if |yes| is 1 the memory is kept until the connection is freed and 1 is returned,
+// if |yes| is 0 the memory is released whenever the buffer is empty and 1 is returned,
+// if |yes| is any other value nothing is changed and 0 is returned.
+//
+// By default the memory is released, and every read that finds the buffer
+// empty allocates it again. Keeping it saves that allocation; an idle
+// connection then holds the buffer, whose size is the one configured with
+// |SSL_CTX_set_default_read_buffer_len| when read ahead is enabled.
+OPENSSL_EXPORT int SSL_CTX_set_keep_read_buffer(SSL_CTX *ctx, int yes);
+
+// SSL_set_keep_read_buffer does for |ssl| what
+// |SSL_CTX_set_keep_read_buffer| does for the connections of a context. It
+// may be called at any time: once it is 0, the memory is released when the
+// buffer is next empty.
+OPENSSL_EXPORT int SSL_set_keep_read_buffer(SSL *ssl, int yes);
+
 // SSL_MODE_HANDSHAKE_CUTTHROUGH is the same as SSL_MODE_ENABLE_FALSE_START.
 #define SSL_MODE_HANDSHAKE_CUTTHROUGH SSL_MODE_ENABLE_FALSE_START
 

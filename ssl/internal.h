@@ -1328,8 +1328,9 @@ class OPENSSL_EXPORT SSLBuffer {
   void Consume(size_t len);
 
   // DiscardConsumed discards the consumed bytes from the buffer. If the buffer
-  // is now empty, it releases memory used by it.
-  void DiscardConsumed();
+  // is now empty, it releases memory used by it, unless |keep_allocated| is
+  // true: the memory then stays allocated for the next read.
+  void DiscardConsumed(bool keep_allocated);
 
   // DoSerialization writes all fields into |cbb|.
   bool DoSerialization(CBB &cbb);
@@ -4205,6 +4206,10 @@ struct ssl_ctx_st : public bssl::RefCounted<ssl_ctx_st> {
   // header and then the length of the body
   bool enable_read_ahead : 1;
 
+  // keep_read_buffer indicates whether the read buffer keeps its memory while
+  // it is empty, in place of releasing it and allocating it for the next read
+  bool keep_read_buffer : 1;
+
   // aes_hw_override if set indicates we should override checking for AES
   // hardware support, and use the value in aes_hw_override_value instead.
   bool aes_hw_override : 1;
@@ -4349,6 +4354,10 @@ struct ssl_st {
   // as will fit in the SSLBuffer from the BIO, or just enough to read the record
   // header and then the length of the body
   bool enable_read_ahead : 1;
+
+  // keep_read_buffer indicates whether the read buffer keeps its memory while
+  // it is empty, in place of releasing it and allocating it for the next read
+  bool keep_read_buffer : 1;
 
   // is_suspended_state indicates that the |SSL| object has been serialized and
   // operations should not be performed on the connection.

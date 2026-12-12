@@ -567,7 +567,7 @@ int ssl_run_handshake(SSL_HANDSHAKE *hs, bool *out_early_return) {
         if (retry) {
           continue;
         }
-        ssl->s3->read_buffer.DiscardConsumed();
+        ssl->s3->read_buffer.DiscardConsumed(ssl->keep_read_buffer);
         break;
       }
 

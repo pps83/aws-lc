@@ -120,10 +120,17 @@ void SSLBuffer::Consume(size_t len) {
   cap_ -= (int)len;
 }
 
-void SSLBuffer::DiscardConsumed() {
-  if (size_ == 0) {
-    Clear();
+void SSLBuffer::DiscardConsumed(bool keep_allocated) {
+  if (size_ != 0) {
+    return;
   }
+  if (!keep_allocated || !buf_allocated_) {
+    Clear();
+    return;
+  }
+  // The whole capacity is free again, from the aligned start.
+  offset_ = (int)compute_buffer_offset(header_len_, buf_);
+  cap_ = (int)buf_cap_;
 }
 
 // An SSLBuffer is serialized as the following ASN.1 structure:
@@ -596,7 +603,7 @@ static int tls_read_buffer_extend_to(SSL *ssl, size_t len) {
 
 int ssl_read_buffer_extend_to(SSL *ssl, size_t len) {
   // |ssl_read_buffer_extend_to| implicitly discards any consumed data.
-  ssl->s3->read_buffer.DiscardConsumed();
+  ssl->s3->read_buffer.DiscardConsumed(ssl->keep_read_buffer);
   size_t buffer_size = len;
   if (SSL_is_dtls(ssl)) {
     static_assert(DTLS1_RT_HEADER_LENGTH + SSL3_RT_MAX_ENCRYPTED_LENGTH <=
@@ -635,7 +642,7 @@ int ssl_read_buffer_extend_to(SSL *ssl, size_t len) {
   if (ret <= 0) {
     // If the buffer was empty originally and remained empty after attempting to
     // extend it, release the buffer until the next attempt.
-    ssl->s3->read_buffer.DiscardConsumed();
+    ssl->s3->read_buffer.DiscardConsumed(ssl->keep_read_buffer);
   }
   return ret;
 }
@@ -648,7 +655,7 @@ int ssl_handle_open_record(SSL *ssl, bool *out_retry, ssl_open_record_t ret,
   }
   if (ret != ssl_open_record_success) {
     // Nothing was returned to the caller, so discard anything marked consumed.
-    ssl->s3->read_buffer.DiscardConsumed();
+    ssl->s3->read_buffer.DiscardConsumed(ssl->keep_read_buffer);
   }
   switch (ret) {
     case ssl_open_record_success:
